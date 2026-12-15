@@ -25,6 +25,25 @@
             overflow-y: auto;
             align-self: stretch;
         }
+        .sidebar-close-header { display: none; }
+        .sidebar-close-button {
+            padding: 0.25rem 0.5rem;
+            border: 0;
+            border-radius: 0.25rem;
+            color: #fff;
+            background: transparent;
+            font: inherit;
+        }
+        .sidebar-backdrop { display: none; }
+        body.sidebar-menu-open { overflow: hidden; }
+        .mobile-menu-toggle {
+            padding: 0.375rem 0.75rem;
+            border: 1px solid #6c757d;
+            border-radius: 0.375rem;
+            color: #495057;
+            background: transparent;
+            font: inherit;
+        }
         .sidebar-brand {
             display: flex;
             flex-direction: column;
@@ -52,6 +71,11 @@
             color: #fff;
             background: #374151;
         }
+        :focus-visible {
+            outline: 3px solid #86b7fe;
+            outline-offset: 2px;
+        }
+        .mobile-menu-bar { display: none; }
         .nav-section-label {
             color: #9ca3af;
             font-size: 0.7rem;
@@ -65,6 +89,7 @@
             display: flex;
             flex-direction: column;
             min-height: 0;
+            min-width: 0;
             height: 100vh;
             overflow: hidden;
             padding: 1.25rem 2rem 1rem;
@@ -132,7 +157,7 @@
             margin-top: 0.25rem;
             min-height: 1.2em;
         }
-        @media (max-width: 768px) {
+        @media (max-width: 991.98px) {
             .app-layout {
                 flex-direction: column;
                 height: auto;
@@ -140,26 +165,74 @@
                 overflow: visible;
             }
             .sidebar {
-                width: 100%;
-                height: auto;
+                position: fixed;
+                z-index: 1045;
+                top: 0;
+                bottom: 0;
+                left: 0;
+                width: min(300px, 85vw);
+                height: 100vh;
+                height: 100dvh;
                 padding: 1rem;
+                transform: translateX(-100%);
+                visibility: hidden;
+                transition: transform 0.2s ease, visibility 0.2s ease;
+                box-shadow: 0 0 1.5rem rgba(0, 0, 0, 0.25);
+            }
+            .sidebar.is-open {
+                transform: translateX(0);
+                visibility: visible;
+            }
+            .sidebar-close-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-bottom: 1rem;
+            }
+            .sidebar-backdrop.is-visible {
+                display: block;
+                position: fixed;
+                z-index: 1040;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                border: 0;
+                background: rgba(15, 23, 42, 0.55);
             }
             .main-content {
                 height: auto;
                 overflow: visible;
                 padding: 1rem;
             }
+            .mobile-menu-bar {
+                display: flex;
+                align-items: center;
+                gap: 1rem;
+                position: sticky;
+                top: 0;
+                z-index: 1020;
+                background: #f8f9fa;
+                padding: 0.25rem 0 0.75rem;
+                margin-bottom: 0.75rem;
+            }
             .main-content > .card:has(.table-responsive) .table-responsive,
             .main-content > .table-responsive {
                 max-height: 70vh;
             }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .sidebar { transition: none; }
         }
     </style>
 </head>
 <body>
 {% if session.get("user_id") %}
 <div class="app-layout">
-    <aside class="sidebar">
+    <aside class="sidebar" id="appSidebar" tabindex="-1" aria-hidden="false" aria-label="Навигация">
+        <div class="sidebar-close-header">
+            <h2 class="fs-5 mb-0">Навигация</h2>
+            <button type="button" class="sidebar-close-button" id="closeSidebar">Закрыть</button>
+        </div>
         <a href="/" class="sidebar-brand">
             <img src="{{ url_for('static', filename='logo-header.png') }}"
                  alt="AltaiGlobal" class="logo-ag">
@@ -172,7 +245,7 @@
                 <a href="{{ url_for('logout') }}" class="btn btn-sm btn-danger">Выход</a>
             </div>
         </div>
-        <nav class="nav flex-column">
+        <nav class="nav flex-column" aria-label="Основная навигация">
             <span class="nav-section-label">Клиенты</span>
             <a class="nav-link {% if request.path == '/clients' %}active{% endif %}" href="/clients">👥 Список клиентов</a>
             {% if session.get("role") == "admin" %}
@@ -214,10 +287,22 @@
             {% endif %}
         </nav>
     </aside>
+    <button class="sidebar-backdrop" id="sidebarBackdrop" type="button"
+            aria-label="Закрыть меню"></button>
     <main class="main-content">
 {% else %}
     <main class="main-content">
 {% endif %}
+
+        {% if session.get("user_id") %}
+        <div class="mobile-menu-bar">
+            <button class="mobile-menu-toggle" type="button"
+                    id="sidebarToggle" aria-controls="appSidebar" aria-expanded="false">
+                <span aria-hidden="true">☰</span> Меню
+            </button>
+            <span class="fw-semibold">AltaiGlobal</span>
+        </div>
+        {% endif %}
 
         {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
@@ -241,6 +326,59 @@
 {% block extra_scripts %}{% endblock %}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    var sidebar = document.getElementById('appSidebar');
+    var sidebarToggle = document.getElementById('sidebarToggle');
+    var sidebarBackdrop = document.getElementById('sidebarBackdrop');
+    var closeSidebar = document.getElementById('closeSidebar');
+    if (sidebar && sidebarToggle && sidebarBackdrop && closeSidebar) {
+        var mobileViewport = window.matchMedia('(max-width: 991.98px)');
+        var setSidebarOpen = function (open) {
+            var isOpen = mobileViewport.matches && open;
+            sidebar.classList.toggle('is-open', isOpen);
+            sidebar.setAttribute('aria-hidden', String(mobileViewport.matches && !isOpen));
+            sidebarToggle.setAttribute('aria-expanded', String(isOpen));
+            sidebarBackdrop.classList.toggle('is-visible', isOpen);
+            document.body.classList.toggle('sidebar-menu-open', isOpen);
+        };
+        setSidebarOpen(false);
+        sidebarToggle.addEventListener('click', function () {
+            var isOpen = sidebarToggle.getAttribute('aria-expanded') === 'true';
+            setSidebarOpen(!isOpen);
+            if (!isOpen) window.requestAnimationFrame(function () { closeSidebar.focus(); });
+        });
+        closeSidebar.addEventListener('click', function () {
+            setSidebarOpen(false);
+            sidebarToggle.focus();
+        });
+        sidebarBackdrop.addEventListener('click', function () {
+            setSidebarOpen(false);
+            sidebarToggle.focus();
+        });
+        sidebar.querySelectorAll('a').forEach(function (link) {
+            link.addEventListener('click', function () { setSidebarOpen(false); });
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && sidebarToggle.getAttribute('aria-expanded') === 'true') {
+                setSidebarOpen(false);
+                sidebarToggle.focus();
+                return;
+            }
+            if (event.key === 'Tab' && sidebarToggle.getAttribute('aria-expanded') === 'true') {
+                var focusable = sidebar.querySelectorAll('a[href], button:not([disabled])');
+                var first = focusable[0];
+                var last = focusable[focusable.length - 1];
+                if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        });
+        mobileViewport.addEventListener('change', function () { setSidebarOpen(false); });
+    }
+
     var csrfMeta = document.querySelector('meta[name="csrf-token"]');
     var csrfToken = csrfMeta ? csrfMeta.getAttribute('content') : '';
     if (csrfToken) {
